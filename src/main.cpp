@@ -32,7 +32,8 @@ int runGui(const std::string& installRoot,
            const PatcherConfig& cfg,
            bool autoUpdate,
            bool startWithUpdate,
-           const std::vector<std::string>& gameArgs);
+           const std::vector<std::string>& gameArgs,
+           bool allowFirstRunSetup);
 #endif
 } // namespace patcher
 
@@ -164,6 +165,8 @@ void printUsage() {
 
 std::string detectInstallRoot(const std::string& overrideDir) {
     if (!overrideDir.empty()) return absolutePath(overrideDir);
+    std::string saved = loadSavedInstallRoot();
+    if (!saved.empty()) return absolutePath(saved);
     std::string exe = executablePath();
     if (!exe.empty()) {
         std::string exeDir = parentPath(exe);
@@ -597,7 +600,8 @@ int runMain(const std::vector<std::string>& args) {
     if (useGui) {
         std::string root = detectInstallRoot(opts.dir);
         PatcherConfig cfg = configFromOptions(opts);
-        return runGui(root, cfg, !opts.noAutoUpdate, opts.update, opts.gameArgs);
+        return runGui(root, cfg, !opts.noAutoUpdate, opts.update, opts.gameArgs,
+                      opts.dir.empty());
     }
 #else
     if (opts.guiRequested) {

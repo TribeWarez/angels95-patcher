@@ -119,6 +119,58 @@ std::string defaultInstallRoot() {
 #endif
 }
 
+std::string patcherSettingsPath() {
+#ifdef _WIN32
+    wchar_t buf[32768];
+    auto env = [&](const wchar_t* name) -> std::string {
+        DWORD n = GetEnvironmentVariableW(name, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])));
+        if (n > 0 && n < (DWORD)(sizeof(buf) / sizeof(buf[0])))
+            return wideToUtf8(std::wstring(buf, n));
+        return {};
+    };
+    std::string base = env(L"APPDATA");
+    if (base.empty()) base = env(L"LOCALAPPDATA");
+    if (base.empty()) base = ".";
+    return joinPath(joinPath(base, "Angels95"), "patcher.ini");
+#else
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    const char* home = std::getenv("HOME");
+    std::string base;
+    if (xdg && *xdg) base = xdg;
+    else if (home && *home) base = joinPath(home, ".config");
+    else base = ".";
+    return joinPath(joinPath(base, "angels95"), "patcher.ini");
+#endif
+}
+
+std::string loadSavedInstallRoot() {
+    std::string text;
+    if (!readTextFile(patcherSettingsPath(), text)) return {};
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::string t = trim(line);
+        if (t.empty() || t[0] == '#' || t[0] == ';' || t[0] == '[') continue;
+        size_t eq = t.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = lowerAscii(trim(t.substr(0, eq)));
+        if (key == "install_root") {
+            std::string val = trim(t.substr(eq + 1));
+            if (val.size() >= 2 && val.front() == '"' && val.back() == '"')
+                val = trim(val.substr(1, val.size() - 2));
+            return val;
+        }
+    }
+    return {};
+}
+
+bool saveInstallRoot(const std::string& root) {
+    std::string data;
+    data += "# Angels95 Patcher settings\n";
+    data += "install_root=" + root + "\n";
+    return writeTextFile(patcherSettingsPath(), data);
+}
+
 std::string registryInstallRoot() {
 #ifdef _WIN32
     HKEY key = nullptr;

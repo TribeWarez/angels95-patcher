@@ -2,6 +2,7 @@
 
 1 ICON "assets/angels95.ico"
 1 24 "src/patcher.manifest"
+2 RCDATA "assets/patcher_bg.jpg"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 1,0,0,0

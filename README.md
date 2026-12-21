@@ -40,7 +40,14 @@ all ship it), and attaches standalone assets to each tagged release:
     replaced, and the old image cleaned up next launch).
 - **First install works too**: run the standalone patcher with no game installed (it
   defaults to `%LOCALAPPDATA%\Angels95` on Windows) and it installs the latest bundle,
-  creating `System/` and `GameData/Saves/`.
+  creating `System/` and `GameData/Saves/`. On a fresh first run the **Settings** window
+  opens first so the install folder can be changed before installing.
+- **Settings / install path**: the **Settings** button on the tab strip or
+  *START -> Settings / Install Path* opens a settings window with an editable path field,
+  a folder browser, **Use Default** and **Save & Apply**. The chosen install root is
+  persisted in `%APPDATA%\Angels95\patcher.ini` (Linux: `$XDG_CONFIG_HOME/angels95/patcher.ini`)
+  and used on later launches for update checks, installs, **PLAY** and the folder button;
+  an explicit `--dir` still overrides it.
 - **Play**: launches `System/Angels95.exe` (or `System/Angels95` on Linux) with the install
   root as working directory.
 
@@ -91,7 +98,8 @@ Prerequisites:
 
 - Windows: MinGW-w64 `g++`, `gcc`, `windres`, GNU make (MSYS2 MINGW64 or w64devkit).
   The result is a single statically-linked GUI-subsystem exe (no DLL dependencies beyond
-  Windows system DLLs: `winhttp`, `comctl32`, `shell32`, `advapi32`, `user32`, `gdi32`).
+  Windows system DLLs: `winhttp`, `comctl32`, `shell32`, `advapi32`, `user32`, `gdi32`,
+  `gdiplus`).
 - Linux: `g++`/`gcc`, make, and `curl` + `tar` available at runtime for HTTPS and `.tar.gz`.
 
 ```bash
@@ -112,9 +120,23 @@ Double-click `Angels95Patcher.exe` (installed by the bundle/installer into
 available, shows progress, patch notes and news, and turns the action button into **PLAY**
 when up to date. The big button reads `UPDATE NOW` / `INSTALL GAME` / `PLAY` / `RETRY`
 depending on state; secondary buttons: *Check for Updates*, *Forum*, *GitHub*, *Folder*.
+The tab strip also carries a *Settings* button, and the START menu has
+*Settings / Install Path*; both open the install-path settings window.
 
 The GUI is also a first install launcher: if no game is found, the button says
-`INSTALL GAME` and pulls the latest bundle.
+`INSTALL GAME` and pulls the latest bundle. On a fresh machine with no install and no
+saved path, the settings window opens automatically before the first update check so the
+install folder can be adjusted first.
+
+The window is custom-drawn to match the <https://angels95.tribewarez.com> "ANGELS95 OS"
+theme (dark cyan-grid desktop, beveled silver chrome, teal gradient title bar, AetherNet
+terminal status box, taskbar/start menu). It skins itself with the game's PS1 menu
+textures from `GameData/Tex/Menu` (`BlueMenu*` 9-slice frames, `BlueButton`/`GoldButton`
+action faces, `BlueBar*` progress bar, `BlueActiveFrame` icon, `TempBG` desktop) when they
+are present, and falls back to drawn primitives for first installs / packaged-only
+installs without `GameData/Tex/Menu`. The layout also supports maximizing and keyboard
+navigation (arrows select releases/news, left/right switch tabs, Enter triggers the main
+action, Esc closes the start menu).
 
 `--gui --no-auto-update` opens the launcher in check-only mode.
 
@@ -163,14 +185,17 @@ Exit codes: `0` success, `1` command failed, `2` invalid arguments.
 
 ### Install root detection
 
-Without `--dir`, the patcher looks for:
+Resolution order for the install root:
 
-1. Its own location: `<root>/System/Angels95Patcher.exe` → `<root>`; or
+1. An explicit `--dir <path>` option.
+2. The saved GUI setting (`install_root=` in `%APPDATA%\Angels95\patcher.ini` on Windows,
+   `$XDG_CONFIG_HOME/angels95/patcher.ini` / `~/.config/angels95/patcher.ini` on Linux).
+3. Its own location: `<root>/System/Angels95Patcher.exe` → `<root>`; or
    `<root>/Angels95Patcher.exe` where `<root>/System` exists; or the parent of a dev
    `AngelPatcher/` build dir.
-2. Windows uninstall registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Angels95\InstallLocation`
+4. Windows uninstall registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Angels95\InstallLocation`
    (written by the NSIS installer).
-3. Default: `%LOCALAPPDATA%\Angels95` on Windows, `$HOME/Angels95` on Linux.
+5. Default: `%LOCALAPPDATA%\Angels95` on Windows, `$HOME/Angels95` on Linux.
 
 ## Updating flow / safety
 
@@ -203,7 +228,7 @@ AngelPatcher/
     sha256.hpp/.cpp   self-contained SHA-256
     zip.hpp/.cpp      miniz ZIP extraction + tar.gz extraction, path-safety guards
     platform.hpp/.cpp filesystem, install-root detection, process launch, URLs
-    ui_win32.cpp      native Win32 launcher window (tabs, progress, buttons)
+    ui_win32.cpp      native Win32 launcher window (custom-drawn Win95/cyber-goth UI)
     patcher.rc        icon + manifest + version resource
     patcher.manifest  common controls v6
   third_party/miniz/  vendored miniz 3.1.2 (MIT/public domain, see LICENSE)

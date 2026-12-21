@@ -17,8 +17,14 @@ CC ?= gcc
 OS_WIN := $(if $(filter Windows_NT,$(OS)),1,)
 BUILD_DIR := build
 
-CXXFLAGS := -O2 -std=c++20 -Wall -Wextra -Wno-unused-function -Isrc -Ithird_party/miniz
-CFLAGS := -O2 -std=c99 -Wno-unused-function -Ithird_party/miniz
+ifeq ($(MODE),debug)
+OPTFLAGS := -O0 -g
+else
+OPTFLAGS := -O2
+endif
+
+CXXFLAGS := $(OPTFLAGS) -std=c++20 -Wall -Wextra -Wno-unused-function -Isrc -Ithird_party/miniz
+CFLAGS := $(OPTFLAGS) -std=c99 -Wno-unused-function -Ithird_party/miniz
 
 ifeq ($(OS_WIN),1)
 EXE := .exe
@@ -27,7 +33,7 @@ TEST_BIN := patcher_tests$(EXE)
 PLATFORM_CXXFLAGS :=
 PLATFORM_LDFLAGS := -static -static-libgcc -static-libstdc++
 TARGET_LDFLAGS := -mwindows
-PLATFORM_LIBS := -lwinhttp -lcomctl32 -lshell32 -ladvapi32 -luser32 -lgdi32
+PLATFORM_LIBS := -lwinhttp -lcomctl32 -lshell32 -ladvapi32 -luser32 -lgdi32 -lgdiplus -lole32
 RES_OBJ := $(BUILD_DIR)/patcher_res.o
 GUI_OBJ := $(BUILD_DIR)/main.o $(BUILD_DIR)/ui_win32.o
 PYTHON ?= python
@@ -81,7 +87,7 @@ $(BUILD_DIR)/miniz.o: CFLAGS += -pthread
 endif
 
 ifeq ($(OS_WIN),1)
-$(BUILD_DIR)/patcher_res.o: src/patcher.rc src/patcher.manifest assets/angels95.ico | $(BUILD_DIR)
+$(BUILD_DIR)/patcher_res.o: src/patcher.rc src/patcher.manifest assets/angels95.ico assets/patcher_bg.jpg | $(BUILD_DIR)
 	windres src/patcher.rc -O coff -o $@
 endif
 

@@ -35,6 +35,11 @@ std::string hostPlatformId();            // "windows-x86_64" / "linux-x86_64"
 std::string defaultInstallRoot();
 std::string registryInstallRoot();       // Windows uninstall key; "" elsewhere
 
+// Patcher GUI settings (persisted user choices, currently the install root).
+std::string patcherSettingsPath();       // e.g. %APPDATA%/Angels95/patcher.ini
+std::string loadSavedInstallRoot();      // "" when no override is saved
+bool saveInstallRoot(const std::string& root);
+
 bool pathExists(const std::string& path);
 bool directoryExists(const std::string& path);
 bool fileExists(const std::string& path);
