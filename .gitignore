@@ -1,0 +1,18 @@
+# Build output
+build/
+Angels95Patcher
+Angels95Patcher.exe
+patcher_tests
+patcher_tests.exe
+*.o
+*.d
+*.old
+*.new
+
+# Test scratch
+tests/__pycache__/
+__pycache__/
+*.pyc
+
+# Local release staging
+release/

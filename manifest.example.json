@@ -1,0 +1,31 @@
+{
+  "_comment": "Optional manifest served from https://angels95.tribewarez.com/patcher/manifest.json. The patcher prefers it when present and falls back to the GitHub Releases API (api.github.com/repos/TribeWarez/Angels-95/releases). URLs may be relative to the manifest origin.",
+  "version": "b170",
+  "name": "Angels95 b170",
+  "published_at": "2026-12-21T12:00:00Z",
+  "page_url": "https://github.com/TribeWarez/Angels-95/releases/tag/b170",
+  "notes": "## Angels95 b170\n\n- **New:** markdown release notes shown in the patcher's Patch Notes tab.\n- Fixes and content updates are pulled automatically.\n",
+  "news": [
+    {
+      "title": "Optional curated news item (shown above AetherNet forum threads)",
+      "url": "https://angels95.tribewarez.com/forum/example",
+      "date": "2026-12-20",
+      "author": "TribeWarez",
+      "tag": "game",
+      "replies": 0,
+      "sticky": true
+    }
+  ],
+  "assets": {
+    "windows-x86_64": {
+      "url": "/files/System-b170.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 0
+    },
+    "linux-x86_64": {
+      "url": "/files/System-b170-linux-x86_64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 0
+    }
+  }
+}
