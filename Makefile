@@ -12,6 +12,7 @@
 .DEFAULT_GOAL := all
 
 CXX ?= g++
+WINDRES ?= windres
 CC ?= gcc
 
 OS_WIN := $(if $(filter Windows_NT,$(OS)),1,)
@@ -87,8 +88,8 @@ $(BUILD_DIR)/miniz.o: CFLAGS += -pthread
 endif
 
 ifeq ($(OS_WIN),1)
-$(BUILD_DIR)/patcher_res.o: src/patcher.rc src/patcher.manifest assets/angels95.ico assets/patcher_bg.jpg | $(BUILD_DIR)
-	windres src/patcher.rc -O coff -o $@
+$(BUILD_DIR)/patcher_res.o: src/patcher.rc src/patcher.manifest assets/angels95.ico assets/patcher_bg.jpg $(wildcard assets/slide_*.jpg) | $(BUILD_DIR)
+	$(WINDRES) src/patcher.rc -O coff -o $@
 endif
 
 test: $(TEST_BIN) $(TARGET)

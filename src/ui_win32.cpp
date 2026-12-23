@@ -177,10 +177,15 @@ struct Textures {
     Bitmap* blueBarTile = nullptr;
     Bitmap* activeFrame = nullptr;
     Bitmap* tempBg = nullptr;
-    Bitmap* moonBg = nullptr;   // embedded key art (RCDATA 2, assets/patcher_bg.jpg)
+    Bitmap* moonBg = nullptr;   // embedded key art (RCDATA 2, assets/patcher_bg.jpg) - fallback when no slides load
+    // Background slideshow: map previews compiled in as RCDATA 3.. (assets/slide_*.jpg), crossfaded in order.
+    static constexpr int kMaxSlides = 3;
+    Bitmap* slides[kMaxSlides] = {};
+    const wchar_t* slideNames[kMaxSlides] = {};
+    int slideCount = 0;
     Bitmap* checked = nullptr;
     Bitmap* unchecked = nullptr;
-    bool any() const { return blueTL != nullptr || blueButton != nullptr || tempBg != nullptr || moonBg != nullptr; }
+    bool any() const { return blueTL != nullptr || blueButton != nullptr || tempBg != nullptr || moonBg != nullptr || slideCount > 0; }
     bool hasFrame() const {
         return blueTL && blueT && blueTR && blueL && blueR && blueBL && blueB && blueBR;
     }
@@ -303,6 +308,11 @@ struct GuiContext {
     RECT restoreRect{};
     int lastClockSecond = -1;
     bool docDirty = true;
+
+    // Background slideshow clock (see slideState). slideTimerOn: the 33 ms fade timer (id 2) is running.
+    ULONGLONG slideEpoch = 0;
+    int lastSlideIndex = -1;
+    bool slideTimerOn = false;
 
     ScrollView relSv, notesSv, newsSv;
     NotesDoc doc;
@@ -622,6 +632,8 @@ void destroyTextures(Textures& t) {
     d(t.blueBL); d(t.blueB); d(t.blueBR); d(t.blueArea); d(t.blueLine);
     d(t.blueButton); d(t.goldButton); d(t.blueBarL); d(t.blueBarTile);
     d(t.activeFrame); d(t.tempBg); d(t.moonBg); d(t.checked); d(t.unchecked);
+    for (int i = 0; i < Textures::kMaxSlides; ++i) d(t.slides[i]);
+    t.slideCount = 0;
 }
 
 // Key art compiled into the exe so the patcher looks right on a fresh machine (no GameData yet).
@@ -655,7 +667,16 @@ Bitmap* loadEmbeddedBitmap(int resId) {
 }
 
 void initTextures(GuiContext* ui) {
-    ui->tex.moonBg = loadEmbeddedBitmap(2);
+    // RCDATA 3..5: Silent Pines, Northwind Refinery, Moonlit Hill (campaign) - see patcher.rc.
+    static const wchar_t* kSlideNames[Textures::kMaxSlides] = {L"SILENT PINES", L"NORTHWIND REFINERY", L"MOONLIT HILL"};
+    for (int i = 0; i < Textures::kMaxSlides; ++i) {
+        if (Bitmap* b = loadEmbeddedBitmap(3 + i)) {
+            ui->tex.slideNames[ui->tex.slideCount] = kSlideNames[i];
+            ui->tex.slides[ui->tex.slideCount++] = b;
+        }
+    }
+    if (ui->tex.slideCount == 0) ui->tex.moonBg = loadEmbeddedBitmap(2);
+    ui->slideEpoch = GetTickCount64();
     std::string dir = findTextureDir(ui->root);
     if (dir.empty()) return;
     auto t = [&](const char* name) { return loadBitmapCopy(joinPath(dir, name)); };
@@ -1282,28 +1303,89 @@ void buildNotesDoc(GuiContext* ui, Graphics& g, const std::string& notes) {
     doc.totalH = total + 10;
 }
 
-// Fills `r` with the matching slice of the key art (same cover-fit mapping as the desktop backdrop, so the panel
-// reads as a darkened window onto the picture) under a dark scrim that keeps list text legible. Falls back to the
-// flat panel colour when the art is not embedded.
+// Background slideshow timing: each map preview holds for kSlideHoldMs, then crossfades into the next one over
+// kSlideFadeMs. The state is a pure function of the clock, so every panel drawn in one frame agrees on it.
+constexpr ULONGLONG kSlideHoldMs = 8000;
+constexpr ULONGLONG kSlideFadeMs = 1500;
+
+struct SlideState {
+    Bitmap* cur = nullptr;
+    Bitmap* next = nullptr;          // non-null only while fading
+    float fade = 0.0f;               // 0..1 weight of `next`
+    int index = -1;
+    const wchar_t* curName = nullptr;
+    const wchar_t* nextName = nullptr;
+};
+
+SlideState slideState(const GuiContext* ui) {
+    SlideState st;
+    const Textures& t = ui->tex;
+    if (t.slideCount <= 0) {
+        st.cur = t.moonBg;
+        st.index = t.moonBg ? 0 : -1;
+        return st;
+    }
+    ULONGLONG period = kSlideHoldMs + kSlideFadeMs;
+    ULONGLONG el = GetTickCount64() - ui->slideEpoch;
+    int idx = (int)((el / period) % (ULONGLONG)t.slideCount);
+    ULONGLONG phase = el % period;
+    st.cur = t.slides[idx];
+    st.curName = t.slideNames[idx];
+    st.index = idx;
+    if (t.slideCount > 1 && phase >= kSlideHoldMs) {
+        int n = (idx + 1) % t.slideCount;
+        float f = (float)(phase - kSlideHoldMs) / (float)kSlideFadeMs;
+        f = std::min(1.0f, std::max(0.0f, f));
+        st.next = t.slides[n];
+        st.nextName = t.slideNames[n];
+        st.fade = f * f * (3.0f - 2.0f * f);   // smoothstep
+    }
+    return st;
+}
+
+bool hasBackdropArt(const GuiContext* ui) { return ui->tex.slideCount > 0 || ui->tex.moonBg != nullptr; }
+
+// Draws the part of `bmp` that a full-client cover-fit (scale to fill, centre-crop) puts under `r`, at `alpha`.
+void drawCoverSlice(Graphics& g, Bitmap* bmp, int W, int H, const RectI& r, float alpha) {
+    if (!bmp || r.w <= 0 || r.h <= 0 || W <= 0 || H <= 0 || alpha <= 0.0f) return;
+    int bw = (int)bmp->GetWidth(), bh = (int)bmp->GetHeight();
+    if (bw <= 0 || bh <= 0) return;
+    double sc = std::max((double)W / bw, (double)H / bh);      // image px per client px is 1/sc
+    double offX = (bw - W / sc) * 0.5, offY = (bh - H / sc) * 0.5;
+    int sx = std::max(0, (int)std::lround(offX + r.x / sc));
+    int sy = std::max(0, (int)std::lround(offY + r.y / sc));
+    int sw = std::max(1, std::min(bw - sx, (int)std::lround(r.w / sc)));
+    int sh = std::max(1, std::min(bh - sy, (int)std::lround(r.h / sc)));
+    if (alpha >= 0.999f) {
+        drawImageRect(g, bmp, r, sx, sy, sw, sh);
+        return;
+    }
+    ColorMatrix cm = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, alpha, 0}, {0, 0, 0, 0, 1}}};
+    ImageAttributes ia;
+    ia.SetColorMatrix(&cm, ColorMatrixFlagsDefault, ColorAdjustTypeBitmap);
+    g.DrawImage(bmp, Rect(r.x, r.y, r.w, r.h), sx, sy, sw, sh, UnitPixel, &ia);
+}
+
+// Current slide (plus the incoming one while crossfading) under `r`. Bilinear during fades keeps them cheap.
+bool drawBackdropArt(GuiContext* ui, Graphics& g, const RectI& r) {
+    SlideState st = slideState(ui);
+    if (!st.cur) return false;
+    InterpolationMode oldMode = g.GetInterpolationMode();
+    g.SetInterpolationMode(st.next ? InterpolationModeBilinear : InterpolationModeHighQualityBicubic);
+    drawCoverSlice(g, st.cur, ui->clientW, ui->clientH, r, 1.0f);
+    if (st.next) drawCoverSlice(g, st.next, ui->clientW, ui->clientH, r, st.fade);
+    g.SetInterpolationMode(oldMode);
+    return true;
+}
+
+// Fills `r` with the matching slice of the backdrop art (same cover-fit mapping as the desktop backdrop, so the
+// panel reads as a darkened window onto the picture and follows the slideshow) under a dark scrim that keeps list
+// text legible. Falls back to the flat panel colour when no art is embedded.
 void drawArtPanel(GuiContext* ui, Graphics& g, const RectI& r, int scrimAlpha) {
-    if (ui->tex.moonBg && r.w > 0 && r.h > 0 && ui->clientW > 0 && ui->clientH > 0) {
-        int W = ui->clientW, H = ui->clientH;
-        int bw = (int)ui->tex.moonBg->GetWidth(), bh = (int)ui->tex.moonBg->GetHeight();
-        if (bw > 0 && bh > 0) {
-            double sc = std::max((double)W / bw, (double)H / bh);      // image px per client px is 1/sc
-            double offX = (bw - W / sc) * 0.5, offY = (bh - H / sc) * 0.5;
-            int sx = std::max(0, (int)std::lround(offX + r.x / sc));
-            int sy = std::max(0, (int)std::lround(offY + r.y / sc));
-            int sw = std::max(1, std::min(bw - sx, (int)std::lround(r.w / sc)));
-            int sh = std::max(1, std::min(bh - sy, (int)std::lround(r.h / sc)));
-            InterpolationMode oldMode = g.GetInterpolationMode();
-            g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-            drawImageRect(g, ui->tex.moonBg, r, sx, sy, sw, sh);
-            g.SetInterpolationMode(oldMode);
-            SolidBrush scrim(col(2, 10, 18, (BYTE)scrimAlpha));
-            g.FillRectangle(&scrim, r.x, r.y, r.w, r.h);
-            return;
-        }
+    if (hasBackdropArt(ui) && r.w > 0 && r.h > 0 && ui->clientW > 0 && ui->clientH > 0 && drawBackdropArt(ui, g, r)) {
+        SolidBrush scrim(col(2, 10, 18, (BYTE)scrimAlpha));
+        g.FillRectangle(&scrim, r.x, r.y, r.w, r.h);
+        return;
     }
     fillRect(g, r, CPanel2());
 }
@@ -1416,18 +1498,7 @@ void drawScrollbar(GuiContext* ui, Graphics& g, const ScrollView& sv, int viewIn
 void drawDesktopBackdrop(GuiContext* ui, Graphics& g) {
     int W = ui->clientW, H = ui->clientH;
     fillRect(g, 0, 0, W, H, CDark());
-    if (ui->tex.moonBg) {
-        // Cover-fit the key art (scale to fill, centre-crop), smoothly - the tiled skin below stays pixel-sharp.
-        int bw = (int)ui->tex.moonBg->GetWidth(), bh = (int)ui->tex.moonBg->GetHeight();
-        if (bw > 0 && bh > 0 && W > 0 && H > 0) {
-            double sc = std::max((double)W / bw, (double)H / bh);
-            int sw = std::min(bw, (int)std::lround(W / sc)), sh = std::min(bh, (int)std::lround(H / sc));
-            int sx = (bw - sw) / 2, sy = (bh - sh) / 2;
-            InterpolationMode oldMode = g.GetInterpolationMode();
-            g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-            drawImageRect(g, ui->tex.moonBg, {0, 0, W, H}, sx, sy, sw, sh);
-            g.SetInterpolationMode(oldMode);
-        }
+    if (hasBackdropArt(ui) && drawBackdropArt(ui, g, {0, 0, W, H})) {
         // Light scrim: keeps panels and text legible while the picture stays visible.
         SolidBrush overlay(col(4, 4, 14, 96));
         g.FillRectangle(&overlay, 0, 0, W, H);
@@ -3433,7 +3504,25 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         case WM_TIMER: {
-            if (!ui || wParam != 1) break;
+            if (!ui) break;
+            if (wParam == 2) {   // slideshow crossfade frame
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (wParam != 1) break;
+            {
+                SlideState ss = slideState(ui);
+                bool fading = ss.next != nullptr && !IsIconic(hwnd);
+                if (fading != ui->slideTimerOn) {
+                    if (fading) SetTimer(hwnd, 2, 33, nullptr);
+                    else KillTimer(hwnd, 2);
+                    ui->slideTimerOn = fading;
+                }
+                if (ss.index != ui->lastSlideIndex) {
+                    ui->lastSlideIndex = ss.index;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            }
             SYSTEMTIME st{};
             GetLocalTime(&st);
             bool busy = false;
@@ -3692,6 +3781,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         case WM_DESTROY: {
             KillTimer(hwnd, 1);
+            KillTimer(hwnd, 2);
             PostQuitMessage(0);
             return 0;
         }

@@ -3,6 +3,10 @@
 1 ICON "assets/angels95.ico"
 1 24 "src/patcher.manifest"
 2 RCDATA "assets/patcher_bg.jpg"
+// Background slideshow (map previews): Silent Pines, Northwind Refinery, Moonlit Hill campaign.
+3 RCDATA "assets/slide_silent_pines.jpg"
+4 RCDATA "assets/slide_northwind.jpg"
+5 RCDATA "assets/slide_moonlit_hill.jpg"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 1,0,0,0

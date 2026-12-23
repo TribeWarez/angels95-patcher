@@ -138,6 +138,14 @@ installs without `GameData/Tex/Menu`. The layout also supports maximizing and ke
 navigation (arrows select releases/news, left/right switch tabs, Enter triggers the main
 action, Esc closes the start menu).
 
+**Background slideshow.** Behind the window and its panels the launcher shows the map
+previews compiled into the exe (`src/patcher.rc`, RCDATA 3-5: `assets/slide_silent_pines.jpg`,
+`assets/slide_northwind.jpg`, `assets/slide_moonlit_hill.jpg`). Each holds for 8 s and then
+crossfades into the next over 1.5 s; a 33 ms repaint timer runs only during a fade. The
+panels are darkened windows onto the same cover-fit picture. `assets/patcher_bg.jpg`
+(RCDATA 2) is used only if no slide loads. To change the slides, replace the JPGs
+(1280x720) and the names in `initTextures()`.
+
 `--gui --no-auto-update` opens the launcher in check-only mode.
 
 ### CLI (Windows `--cli`, Linux default)
